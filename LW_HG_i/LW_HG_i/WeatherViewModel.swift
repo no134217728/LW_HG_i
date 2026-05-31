@@ -23,7 +23,11 @@ class WeatherViewModel: ObservableObject {
     private let token = "CWA-848EC86C-EBA4-419F-9CB6-360064988624"
     
     func fetchWeather() async {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 1. 去除前後空白
+        // 2. 自動將「台」轉換為「臺」，優化 UX (解決 API 嚴格比對的問題)
+        let query = searchText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "台", with: "臺")
         
         guard !query.isEmpty else {
             state = .error("請輸入有效的城市名稱")

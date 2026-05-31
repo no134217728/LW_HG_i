@@ -28,14 +28,27 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 
-                // ----------------- 【一鍵 Mock 測試按鈕】 -----------------
-                HStack {
+                // ----------------- 【開發者快捷/測試工具列】 -----------------
+                HStack(spacing: 10) {
                     Spacer()
+                    
+                    // 新增：一鍵查詢成功情境的快捷按鈕
+                    Button(action: {
+                        viewModel.searchText = "臺北市"
+                        Task { await viewModel.fetchWeather() }
+                    }) {
+                        Label("一鍵查臺北", systemImage: "mappin.and.ellipse")
+                            .font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.green)
+                    
+                    // 原有的模擬錯誤按鈕
                     Button(action: {
                         viewModel.searchText = "測試錯誤格式"
                         Task { await viewModel.fetchWeather() }
                     }) {
-                        Label("模擬格式錯誤 (開發測試)", systemImage: "bug.fill")
+                        Label("模擬格式錯誤", systemImage: "bug.fill")
                             .font(.footnote)
                     }
                     .buttonStyle(.bordered)
@@ -49,8 +62,6 @@ struct ContentView: View {
             Divider()
             
             // 底部：顯示區塊 (四種狀態切換)
-            // 註：將原本放在 switch 外層的 Spacer() 移入各個 case 內部，
-            // 這樣在 .success 狀態時，ScrollView 才能完美伸展佔滿畫面。
             switch viewModel.state {
             case .initial:
                 Spacer()
@@ -65,7 +76,6 @@ struct ContentView: View {
                 Spacer()
                 
             case .success(let location):
-                // 成功狀態：因資料較多，使用自訂的 ScrollView 呈現所有區塊
                 weatherDataView(location: location)
                 
             case .error(let errorMessage):

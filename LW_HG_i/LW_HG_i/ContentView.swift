@@ -12,21 +12,38 @@ struct ContentView: View {
     
     var body: some View {
         VStack(spacing: 20) {
-            // 頂部：搜尋區塊
-            HStack {
-                TextField("請輸入城市名稱", text: $viewModel.searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .submitLabel(.search)
-                    .onSubmit {
+            // 頂部：搜尋與測試區塊
+            VStack(spacing: 10) {
+                HStack {
+                    TextField("請輸入城市名稱", text: $viewModel.searchText)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.search)
+                        .onSubmit {
+                            Task { await viewModel.fetchWeather() }
+                        }
+                    
+                    Button("確認") {
                         Task { await viewModel.fetchWeather() }
                     }
-                
-                Button("確認") {
-                    Task { await viewModel.fetchWeather() }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
+                
+                // ----------------- 【一鍵 Mock 測試按鈕】 -----------------
+                HStack {
+                    Spacer()
+                    Button(action: {
+                        viewModel.searchText = "測試錯誤格式"
+                        Task { await viewModel.fetchWeather() }
+                    }) {
+                        Label("模擬格式錯誤 (開發測試)", systemImage: "bug.fill")
+                            .font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                }
+                // --------------------------------------------------------
             }
-            .padding()
+            .padding([.horizontal, .top])
             
             Divider()
             

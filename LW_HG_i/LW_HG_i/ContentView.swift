@@ -72,11 +72,10 @@ struct ContentView: View {
                 
             case .loading:
                 Spacer()
-                ProgressView("努力載入中...")
+                ProgressView("載入中...")
                 Spacer()
                 
-            case .success(let location):
-                weatherDataView(location: location)
+            case .success(let locationName, let categories): weatherDataView(locationName: locationName, categories: categories)
                 
             case .error(let errorMessage):
                 Spacer()
@@ -94,23 +93,22 @@ struct ContentView: View {
         }
     }
     
-    // 核心優化：將所有資料依照五大類分為五個區塊，並顯示所有時段
+    // 核心優化：View 現在變得極度「笨」，只負責把 ViewModel 準備好的 UI Model 畫出來
     @ViewBuilder
-    private func weatherDataView(location: Location) -> some View {
+    private func weatherDataView(locationName: String, categories: [WeatherCategoryUIModel]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 // 城市名稱標題
-                Text(location.locationName)
+                Text(locationName)
                     .font(.title)
                     .bold()
                     .padding(.horizontal, 4)
                 
-                // 第一層 ForEach：走訪 5 大天氣要素種類 (elementName)
-                ForEach(location.weatherElement, id: \.elementName) { element in
+                // 第一層直接使用準備好的 Category Model
+                ForEach(categories) { category in
                     VStack(alignment: .leading, spacing: 10) {
                         
-                        // 依照要求：直接在畫面上將該大類的字串（如 Wx, PoP...）呈現作為區塊標頭
-                        Text(element.elementName)
+                        Text(category.title)
                             .font(.subheadline)
                             .bold()
                             .foregroundColor(.white)
@@ -119,29 +117,23 @@ struct ContentView: View {
                             .background(Color.blue)
                             .cornerRadius(6)
                         
-                        // 第二層 ForEach：完整呈現該大類別底下的所有時間段預報資料
                         VStack(spacing: 12) {
-                            ForEach(element.time, id: \.startTime) { timeData in
+                            // 第二層直接使用準備好的 Forecast Model
+                            ForEach(category.forecasts) { forecast in
                                 HStack(alignment: .center) {
-                                    // 顯示時間範圍
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("始：\(timeData.startTime)")
-                                        Text("終：\(timeData.endTime)")
-                                    }
-                                    .font(.system(size: 11, weight: .regular, design: .monospaced))
-                                    .foregroundColor(.secondary)
+                                    Text(forecast.timeRangeText)
+                                        .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                        .foregroundColor(.secondary)
                                     
                                     Spacer()
                                     
-                                    // 顯示預報內容與單位（若該欄位有單位則一併呈現）
-                                    let unit = timeData.parameter.parameterUnit ?? ""
-                                    Text("\(timeData.parameter.parameterName) \(unit)")
+                                    Text(forecast.valueText)
                                         .font(.body)
                                         .bold()
                                 }
                                 
-                                // 時段之間加入微弱的分隔線（最後一筆不加）
-                                if timeData.startTime != element.time.last?.startTime {
+                                // 直接吃 VM 給的布林值判斷是否顯示 Divider，View 不做邏輯運算
+                                if !forecast.isLast {
                                     Divider()
                                 }
                             }
@@ -161,3 +153,4 @@ struct ContentView: View {
 #Preview {
     ContentView()
 }
+

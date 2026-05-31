@@ -8,10 +8,24 @@
 import Foundation
 internal import Combine
 
+// 定義專屬給 View 使用的「展示模型 (UI Model)」
+struct WeatherCategoryUIModel: Identifiable {
+    let id = UUID()
+    let title: String
+    let forecasts: [ForecastUIModel]
+}
+
+struct ForecastUIModel: Identifiable {
+    let id = UUID()
+    let timeRangeText: String
+    let valueText: String
+    let isLast: Bool // 將「是否為最後一筆 (用來判斷分隔線)」的邏輯也交給 VM 算好
+}
+
 enum ViewState {
     case initial
     case loading
-    case success(Location)
+    case success(locationName: String, categories: [WeatherCategoryUIModel])
     case error(String)
 }
 
@@ -23,8 +37,6 @@ class WeatherViewModel: ObservableObject {
     private let token = "CWA-848EC86C-EBA4-419F-9CB6-360064988624"
     
     func fetchWeather() async {
-        // 1. 去除前後空白
-        // 2. 自動將「台」轉換為「臺」，優化 UX (解決 API 嚴格比對的問題)
         let query = searchText
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "台", with: "臺")
@@ -36,18 +48,13 @@ class WeatherViewModel: ObservableObject {
         
         state = .loading
         
-        // ----------------- 【本機 Mock 測試後門】 -----------------
         if query == "測試錯誤格式" {
-            // 故意延遲 1 秒鐘，讓評審/你也能同時測試到「Loading 載入中」的畫面狀態
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            simulateInvalidFormatResponse()
+            await simulateInvalidFormatResponse()
             return
         }
-        // --------------------------------------------------------
         
-        // ----------------- 【為了展示 Loading 畫面，故意延遲 1 秒】 -----------------
         try? await Task.sleep(nanoseconds: 1_000_000_000)
-        // ----------------------------------------------------------------------
         
         guard let encodedLocation = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-C0032-001?Authorization=\(token)&locationName=\(encodedLocation)") else {
@@ -63,30 +70,43 @@ class WeatherViewModel: ObservableObject {
                 return
             }
             
-            // 將解析邏輯抽離成獨立方法，方便真實資料與 Mock 資料共用
-            try decodeAndSetState(from: data)
+            try await decodeAndSetState(from: data)
             
         } catch {
             state = .error("資料獲取失敗或格式不正確：\(error.localizedDescription)")
         }
     }
     
-    /// 核心解析邏輯：將 Data 轉化為 Model 並改變 ViewState
-    private func decodeAndSetState(from data: Data) throws {
+    private func decodeAndSetState(from data: Data) async throws {
         let decoder = JSONDecoder()
         let weatherResponse = try decoder.decode(WeatherResponse.self, from: data)
         
-        if let firstLocation = weatherResponse.records.location.first {
-            state = .success(firstLocation)
-        } else {
+        guard let firstLocation = weatherResponse.records.location.first else {
             state = .error("找不到該城市的天氣資料，請檢查輸入是否正確。")
+            return
         }
+        
+        // 將資料轉換邏輯丟到背景執行緒 (Background Thread) 處理，不卡主執行緒
+        let uiModels = await Task.detached {
+            return firstLocation.weatherElement.map { element in
+                let forecasts = element.time.enumerated().map { index, timeData in
+                    let unit = timeData.parameter.parameterUnit ?? ""
+                    let valueText = "\(timeData.parameter.parameterName) \(unit)".trimmingCharacters(in: .whitespaces)
+                    
+                    return ForecastUIModel(
+                        timeRangeText: "始：\(timeData.startTime)\n終：\(timeData.endTime)",
+                        valueText: valueText,
+                        isLast: index == element.time.count - 1
+                    )
+                }
+                return WeatherCategoryUIModel(title: element.elementName, forecasts: forecasts)
+            }
+        }.value
+        
+        state = .success(locationName: firstLocation.locationName, categories: uiModels)
     }
     
-    /// 模擬 API 返回數據格式不正確（a. 需求條款測試）
-    private func simulateInvalidFormatResponse() {
-        // 故意把原本架構應該是「陣列 []」的 weatherElement 改成「字串 ""」
-        // 這會百分之百引發 JSONDecoder 的 DecodingError (typeMismatch)
+    private func simulateInvalidFormatResponse() async {
         let invalidJsonString = """
         {
             "success": "true",
@@ -108,9 +128,8 @@ class WeatherViewModel: ObservableObject {
         }
         
         do {
-            try decodeAndSetState(from: data)
+            try await decodeAndSetState(from: data)
         } catch {
-            // 當 catch 到 DecodingError 時，精準呈現對應的錯誤字串
             state = .error("API 返回的數據格式不正確：\(error.localizedDescription)")
         }
     }

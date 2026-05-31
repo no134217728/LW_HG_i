@@ -93,33 +93,66 @@ class WeatherViewModel: ObservableObject {
     }
     
     private func decodeAndSetState(from data: Data) async throws {
-        let decoder = JSONDecoder()
-        let weatherResponse = try decoder.decode(WeatherResponse.self, from: data)
-        
-        guard let firstLocation = weatherResponse.records.location.first else {
-            state = .error("找不到該城市的天氣資料，請檢查輸入是否正確。")
-            return
-        }
-        
-        // 將資料轉換邏輯丟到背景執行緒 (Background Thread) 處理，不卡主執行緒
-        let uiModels = await Task.detached {
-            return firstLocation.weatherElement.map { element in
-                let forecasts = element.time.enumerated().map { index, timeData in
-                    let unit = timeData.parameter.parameterUnit ?? ""
-                    let valueText = "\(timeData.parameter.parameterName) \(unit)".trimmingCharacters(in: .whitespaces)
-                    
-                    return ForecastUIModel(
-                        timeRangeText: "始：\(timeData.startTime)\n終：\(timeData.endTime)",
-                        valueText: valueText,
-                        isLast: index == element.time.count - 1
-                    )
+            let decoder = JSONDecoder()
+            let weatherResponse: WeatherResponse
+            
+            do {
+                // 嘗試解析 JSON
+                weatherResponse = try decoder.decode(WeatherResponse.self, from: data)
+            } catch let error as DecodingError {
+                // ----------------- 【新增：詳細印出 JSON 解析錯誤細節】 -----------------
+                print("=== ❌ JSON Decoding Error ❌ ===")
+                switch error {
+                case .typeMismatch(let type, let context):
+                    print("【型別不符】預期型別：\(type)")
+                    print("【錯誤路徑】：\(context.codingPath.map { $0.stringValue }.joined(separator: " -> "))")
+                    print("【除錯細節】：\(context.debugDescription)")
+                case .valueNotFound(let type, let context):
+                    print("【值未找到】預期型別：\(type)")
+                    print("【錯誤路徑】：\(context.codingPath.map { $0.stringValue }.joined(separator: " -> "))")
+                    print("【除錯細節】：\(context.debugDescription)")
+                case .keyNotFound(let key, let context):
+                    print("【缺少鍵值】缺少的 Key：\(key.stringValue)")
+                    print("【錯誤路徑】：\(context.codingPath.map { $0.stringValue }.joined(separator: " -> "))")
+                    print("【除錯細節】：\(context.debugDescription)")
+                case .dataCorrupted(let context):
+                    print("【資料損毀】")
+                    print("【錯誤路徑】：\(context.codingPath.map { $0.stringValue }.joined(separator: " -> "))")
+                    print("【除錯細節】：\(context.debugDescription)")
+                @unknown default:
+                    print("【未知錯誤】：\(error.localizedDescription)")
                 }
-                return WeatherCategoryUIModel(title: element.elementName, forecasts: forecasts)
+                print("==================================")
+                
+                // 印完詳細日誌後，將錯誤重新拋出，讓外層去改變 UI 狀態為 .error
+                throw error
+                // -------------------------------------------------------------------
             }
-        }.value
-        
-        state = .success(locationName: firstLocation.locationName, categories: uiModels)
-    }
+            
+            guard let firstLocation = weatherResponse.records.location.first else {
+                state = .error("找不到該城市的天氣資料，請檢查輸入是否正確。")
+                return
+            }
+            
+            // 將資料轉換邏輯丟到背景執行緒 (Background Thread) 處理，不卡主執行緒
+            let uiModels = await Task.detached {
+                return firstLocation.weatherElement.map { element in
+                    let forecasts = element.time.enumerated().map { index, timeData in
+                        let unit = timeData.parameter.parameterUnit ?? ""
+                        let valueText = "\(timeData.parameter.parameterName) \(unit)".trimmingCharacters(in: .whitespaces)
+                        
+                        return ForecastUIModel(
+                            timeRangeText: "始：\(timeData.startTime)\n終：\(timeData.endTime)",
+                            valueText: valueText,
+                            isLast: index == element.time.count - 1
+                        )
+                    }
+                    return WeatherCategoryUIModel(title: element.elementName, forecasts: forecasts)
+                }
+            }.value
+            
+            state = .success(locationName: firstLocation.locationName, categories: uiModels)
+        }
     
     private func simulateInvalidFormatResponse() async {
         let invalidJsonString = """

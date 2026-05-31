@@ -19,7 +19,7 @@ struct ForecastUIModel: Identifiable {
     let id = UUID()
     let timeRangeText: String
     let valueText: String
-    let isLast: Bool // 將「是否為最後一筆 (用來判斷分隔線)」的邏輯也交給 VM 算好
+    let isLast: Bool
 }
 
 enum ViewState {
@@ -69,6 +69,21 @@ class WeatherViewModel: ObservableObject {
                 state = .error("伺服器回應錯誤")
                 return
             }
+            
+            // ----------------- 【優化：印出排版整齊的 Server 回應 (Pretty Print)】 -----------------
+            if let jsonObject = try? JSONSerialization.jsonObject(with: data, options: []),
+               let prettyData = try? JSONSerialization.data(withJSONObject: jsonObject, options: [.prettyPrinted]),
+               let prettyString = String(data: prettyData, encoding: .utf8) {
+                print("=== 🔽 Server Response 🔽 ===")
+                print(prettyString)
+                print("=== 🔼 Server Response 🔼 ===")
+            } else if let rawString = String(data: data, encoding: .utf8) {
+                // 如果解析 JSON 失敗，作為防呆機制，印出原始的字串
+                print("=== 🔽 Server Response (Raw) 🔽 ===")
+                print(rawString)
+                print("=== 🔼 Server Response (Raw) 🔼 ===")
+            }
+            // ----------------------------------------------------------------------------------
             
             try await decodeAndSetState(from: data)
             
